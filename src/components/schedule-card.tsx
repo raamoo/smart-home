@@ -1,8 +1,9 @@
 import { DatePicker, Host } from '@expo/ui/swift-ui';
 import type { HassEntity } from 'home-assistant-js-websocket';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Button, Pressable, StyleSheet, Switch, View } from 'react-native';
 
+import { leftOpenId, NO_ALERTS, removeAutomation, setLeftOpenAlert, useAutomation, useAutomationConfig, useNotifyServices } from '@/automations';
 import { Chip } from '@/components/chip';
 import { guarded } from '@/components/device-tile';
 import { Card } from '@/components/screen';
@@ -140,6 +141,8 @@ export function ScheduleCard({ entity }: { entity: HassEntity }) {
         </>
       )}
 
+      {guarded(entity) && <LeftOpen entity={entity} />}
+
       {(error ?? loadError) && (
         <ThemedText type="small" style={styles.error}>
           {error ?? loadError}
@@ -204,3 +207,46 @@ const styles = StyleSheet.create({
   form: { gap: Spacing.three, paddingVertical: Spacing.two },
   error: { color: '#E5484D' },
 });
+
+const LEFT_OPEN = [5, 10, 30, 60];
+
+/** A push when a garage door, gate or door stays open (a lock unlocked) this long. Needs a way to reach the phone. */
+function LeftOpen({ entity }: { entity: HassEntity }) {
+  const { creds } = useHA();
+  const id = leftOpenId(entity.entity_id);
+  const auto = useAutomation(id);
+  const config = useAutomationConfig<{ actions?: { action?: string; wait_template?: string }[] }>(id);
+  // Keep the phone it already alerts when changing the time (as the health alerts do).
+  const found = useNotifyServices()[0];
+  const notify = config?.actions?.find((a) => a.action?.startsWith('notify.'))?.action ?? found;
+  const wait = config?.actions?.find((a) => a.wait_template)?.wait_template;
+  const minutes = auto && wait ? Number(/minutes=(\d+)/.exec(wait)?.[1]) : undefined;
+  const [failed, setFailed] = useState<string>();
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const lock = entity.entity_id.startsWith('lock.');
+  // One after another, so a quick "5 min" then "Off" can't land in the other order.
+  const set = (m?: number) => {
+    if (!creds) return;
+    setFailed(undefined);
+    queue.current = queue.current.then(() =>
+      (m && notify ? setLeftOpenAlert(creds, notify, entity.entity_id, name(entity), m) : removeAutomation(creds, id)).catch((e) =>
+        setFailed(e?.message ?? String(e)),
+      ),
+    );
+  };
+  return (
+    <>
+      <ThemedText type="smallBold">{lock ? 'Left unlocked' : 'Left open'}</ThemedText>
+      <ThemedText type="small" themeColor="textSecondary">
+        {notify ? `Sends this phone an alert when it’s been ${lock ? 'unlocked' : 'open'} this long.` : NO_ALERTS}
+      </ThemedText>
+      {(notify || auto) && (
+        <View style={styles.wrap}>
+          <Chip label="Off" selected={!auto} onPress={() => set()} />
+          {notify && LEFT_OPEN.map((m) => <Chip key={m} label={duration(m)} selected={!!auto && minutes === m} onPress={() => set(m)} />)}
+        </View>
+      )}
+      {failed && <ThemedText type="small" style={styles.error}>{failed}</ThemedText>}
+    </>
+  );
+}
