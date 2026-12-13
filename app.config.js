@@ -1,16 +1,18 @@
-// Your Apple developer team and bundle id come from .env.local (git-ignored), so each person builds under their own:
-//   APPLE_TEAM_ID=ABCDE12345
-//   BUNDLE_ID=com.yourname.smarthome
+// BUNDLE_ID identifies this install. APPLE_TEAM_ID is optional for unsigned builds
+// that will be signed later with a personal Apple ID.
 const bundle = process.env.BUNDLE_ID;
-if (!process.env.APPLE_TEAM_ID || !bundle) throw new Error('Set APPLE_TEAM_ID and BUNDLE_ID in .env.local (see README)');
+const team = process.env.APPLE_TEAM_ID;
+if (!bundle) throw new Error('Set BUNDLE_ID in .env.local (see README)');
 
 module.exports = ({ config }) => ({
   ...config,
   ios: {
     ...config.ios,
     bundleIdentifier: bundle,
-    appleTeamId: process.env.APPLE_TEAM_ID,
-    // Shared with the widget: it reads the Home Assistant address and token from here (src/ha.tsx).
-    entitlements: { ...config.ios.entitlements, 'keychain-access-groups': [`$(AppIdentifierPrefix)${bundle}.shared`] },
+    ...(team ? {
+      appleTeamId: team,
+      // Shared with the widget: it reads the Home Assistant address and token from here (src/ha.tsx).
+      entitlements: { ...config.ios.entitlements, 'keychain-access-groups': [`$(AppIdentifierPrefix)${bundle}.shared`] },
+    } : {}),
   },
 });
