@@ -1,5 +1,6 @@
+import type { Connection } from 'home-assistant-js-websocket';
 import { useEffect, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Share, StyleSheet, TextInput, View } from 'react-native';
 
 import { findHomeAssistant, type FoundHA } from '../../modules/ha-discovery';
 
@@ -176,9 +177,46 @@ export default function SettingsScreen() {
 
       <WallSetting />
 
+      {ready && (
+        <Card>
+          <ThemedText type="smallBold">Apple TV</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            Kestrel for Apple TV shows the time, weather, today&apos;s calendar, cameras, scenes and devices on the TV.
+            To connect it, make a token here and choose Copy, then on the TV select the token field and paste it with the
+            keyboard that pops up on this iPhone.
+          </ThemedText>
+          <View style={styles.chips}>
+            <Chip
+              icon="appletv"
+              label="Copy a token for Apple TV"
+              onPress={() => conn && void tokenForTV(conn)}
+            />
+          </View>
+        </Card>
+      )}
+
       {creds && !demo && haCard}
     </Screen>
   );
+}
+
+/**
+ * Makes a long-lived token for the Apple TV app and opens the share sheet (Copy) with it. If the sheet is closed
+ * without sharing, the token is deleted again, so unused 10-year tokens don't pile up in Home Assistant.
+ */
+async function tokenForTV(conn: Connection) {
+  // Names must be unique in Home Assistant; local time to the second also tells TVs apart under Security.
+  const client_name = `Kestrel Apple TV ${new Date().toLocaleString()}`;
+  try {
+    const token = await conn.sendMessagePromise<string>({ type: 'auth/long_lived_access_token', client_name, lifespan: 3650 });
+    const { action } = await Share.share({ message: token });
+    if (action !== Share.dismissedAction) return;
+    const tokens = await conn.sendMessagePromise<{ id: string; client_name?: string }[]>({ type: 'auth/refresh_tokens' });
+    const made = tokens.find((t) => t.client_name === client_name);
+    if (made) await conn.sendMessagePromise({ type: 'auth/delete_refresh_token', refresh_token_id: made.id });
+  } catch (e) {
+    Alert.alert('Couldn’t make a token', e instanceof Error ? e.message : String(e));
+  }
 }
 
 const styles = StyleSheet.create({
