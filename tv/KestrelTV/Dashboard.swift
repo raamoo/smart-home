@@ -17,11 +17,13 @@ struct Dashboard: View {
             ScrollView(.horizontal) {
               LazyHStack(spacing: 40) {
                 ForEach(cameras) { cam in
-                  Button { fullScreen = cam } label: {
-                    Snapshot(camera: cam, every: 5).frame(width: 560, height: 315)
+                  VStack(spacing: 20) {
+                    Button { fullScreen = cam } label: {
+                      Snapshot(camera: cam, every: 5, fill: true).frame(width: 560, height: 315).clipped()
+                    }
+                    .buttonStyle(.card)
                     Text(cam.name)
                   }
-                  .buttonStyle(.borderless)
                 }
               }
               .padding(.vertical, 30)
@@ -63,7 +65,7 @@ struct Dashboard: View {
           }
         }
 
-        Button("Sign out", role: .destructive) { home.signOut() }
+        Button(home.demo ? "Leave the demo" : "Sign out", role: .destructive) { home.signOut() }
       }
       .padding(80)
     }
@@ -103,7 +105,7 @@ private struct Header: View {
         if let w = home.list("weather").first, let t = w.attributes["temperature"]?.number {
           VStack(alignment: .trailing) {
             Text("\(Int(t.rounded()))°").font(.system(size: 80, weight: .light))
-            Text(w.state.replacingOccurrences(of: "-", with: " ").capitalized).foregroundStyle(.secondary)
+            Text(w.state.replacingOccurrences(of: "partlycloudy", with: "partly cloudy").replacingOccurrences(of: "-", with: " ").capitalized).foregroundStyle(.secondary)
           }
         }
         if let c = home.list("climate").first, let t = c.attributes["current_temperature"]?.number {
@@ -156,12 +158,13 @@ private struct Snapshot: View {
   @Environment(Home.self) private var home
   let camera: Entity
   let every: Double
+  var fill = false
   @State private var image: UIImage?
 
   var body: some View {
     ZStack {
       Color.black
-      if let image { Image(uiImage: image).resizable().scaledToFit() } else { ProgressView() }
+      if let image { Image(uiImage: image).resizable().aspectRatio(contentMode: fill ? .fill : .fit) } else { ProgressView() }
     }
     .task(id: camera.id) {
       var tick = 0
@@ -169,6 +172,7 @@ private struct Snapshot: View {
         // The current entity each time: its entity_picture token changes every few minutes.
         if let u = home.picture(home.entities[camera.id] ?? camera, tick: tick), let (data, _) = try? await URLSession.shared.data(from: u), let img = UIImage(data: data) {
           image = img
+          if home.demo { break }  // demo pictures don't change
         }
         tick += 1
         try? await Task.sleep(for: .seconds(every))
@@ -206,7 +210,7 @@ private struct DeviceButton: View {
     case "light": on ? "lightbulb.fill" : "lightbulb"
     case "fan": "fan"
     case "lock": on ? "lock.open.fill" : "lock.fill"
-    case "cover": guarded ? "door.garage.closed" : "blinds.horizontal.closed"
+    case "cover": guarded ? (on ? "door.garage.open" : "door.garage.closed") : (on ? "blinds.horizontal.open" : "blinds.horizontal.closed")
     default: "power"
     }
   }
@@ -216,7 +220,7 @@ private struct DeviceButton: View {
       if let (domain, service) = action { home.call(domain, service, entity.entity_id) }
     } label: {
       VStack(alignment: .leading, spacing: 12) {
-        Image(systemName: icon).font(.title).foregroundStyle(on ? .yellow : .secondary)
+        Image(systemName: icon).font(.title).foregroundStyle(on ? .yellow : .secondary).frame(height: 90)
         Text(entity.name).lineLimit(1)
         Text(entity.state.capitalized).font(.caption).foregroundStyle(.secondary)
       }
