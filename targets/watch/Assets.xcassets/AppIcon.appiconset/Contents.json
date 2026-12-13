@@ -3,8 +3,7 @@
     {
       "filename": "App-Icon-1024x1024@1x.png",
       "idiom": "universal",
-      "size": "1024x1024",
-      "platform": "watchos"
+      "size": "1024x1024"
     }
   ],
   "info": {
