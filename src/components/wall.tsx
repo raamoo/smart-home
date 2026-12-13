@@ -31,6 +31,7 @@ import { LiveView } from '@/components/live-view';
 import { HaLiveView } from '@/components/ha-live';
 import { Card } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
+import { useRightNow } from '@/components/right-now';
 import { useFavourites } from '@/favourites';
 import { byDomain, camerasOf, name, scenesOf, unavailable, useHA } from '@/ha';
 import { useIconMotion } from '@/components/icon-motion';
@@ -232,6 +233,7 @@ export function Wall() {
     .filter(([, r]) => r.temperature !== undefined)
     .sort(([a], [b]) => a.localeCompare(b));
   const on = allDevices(entities, registry).filter(isActive);
+  const suggested = useRightNow(scenes.map((x) => x.entity_id));
   const summary = [
     on.length ? `${on.length} on` : 'Everything is off',
     thermostat && !unavailable(thermostat) && `${degrees(thermostat.attributes.current_temperature)} inside`,
@@ -301,9 +303,13 @@ export function Wall() {
                   <Text style={styles.banner}>{status === 'connecting' ? 'Connecting…' : 'Hub offline · reconnecting'}</Text>
                 )}
               </View>
-              {on.length > 0 && (
-                <Pill icon="power" label="All off" on={false} onPress={() => allOff(call, on)} />
-              )}
+              <View style={styles.row}>
+                {/* By the page's own width (a landscape mini is wide, not roomy); long names stay on one line. */}
+                {suggested.slice(0, span(cols) >= 1250 ? 3 : span(cols) >= 900 ? 2 : 1).map((x) => (
+                  <Pill key={x.key} icon={x.icon} label={x.label} on={false} onPress={() => void x.run()} />
+                ))}
+                {on.length > 0 && <Pill icon="power" label="All off" on={false} onPress={() => allOff(call, on)} />}
+              </View>
             </View>
             {halloween && <HalloweenBoard width={span(cols)} height={cell} />}
             <View style={styles.row}>
@@ -857,7 +863,7 @@ function Pill({ icon, label, on, onPress }: { icon: SFSymbol; label: string; on:
       onPress={onPress}
       style={({ pressed }) => [styles.pill, on && styles.pillOn, pressed && styles.pressed]}>
       <SymbolView name={icon} size={14} tintColor={on ? '#1c1c1e' : '#fff'} />
-      <Text style={[styles.pillText, on && styles.ink]}>{label}</Text>
+      <Text style={[styles.pillText, on && styles.ink]} numberOfLines={1}>{label}</Text>
     </Pressable>
   );
 }
