@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Alert, Button, Pressable, StyleSheet, Switch, View } from 'react-native';
 
 import { Chip } from '@/components/chip';
+import { guarded } from '@/components/device-tile';
 import { Card } from '@/components/screen';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
@@ -28,7 +29,17 @@ const actionsFor = (domain: string): [string, string][] =>
     ? [['vacuum.start', 'Start cleaning'], ['vacuum.return_to_base', 'Dock']]
     : domain === 'alarm_control_panel'
       ? [['alarm_control_panel.alarm_arm_away', 'Arm'], ['alarm_control_panel.alarm_disarm', 'Disarm']]
-      : [[`${domain}.turn_on`, 'On'], [`${domain}.turn_off`, 'Off']];
+      : domain === 'cover'
+        ? [['cover.open_cover', 'Open'], ['cover.close_cover', 'Close']]
+        : domain === 'lock'
+          ? [['lock.lock', 'Lock'], ['lock.unlock', 'Unlock']]
+          : [[`${domain}.turn_on`, 'On'], [`${domain}.turn_off`, 'Off']];
+
+// "Auto-off" for a switch; a garage door closes itself and a lock locks itself the same way.
+const AUTO: Record<string, { title: string; service: string; hint: string }> = {
+  cover: { title: 'Auto-close', service: 'cover.close_cover', hint: 'Closes by itself this long after it’s opened, however it was opened.' },
+  lock: { title: 'Auto-lock', service: 'lock.lock', hint: 'Locks by itself this long after it’s unlocked, however it was unlocked.' },
+};
 
 export function ScheduleCard({ entity }: { entity: HassEntity }) {
   const { creds, call } = useHA();
@@ -36,6 +47,7 @@ export function ScheduleCard({ entity }: { entity: HassEntity }) {
   const [error, setError] = useState<string>();
   const [adding, setAdding] = useState(false);
   const domain = entity.entity_id.split('.')[0];
+  const coded = domain === 'lock' && !!entity.attributes.code_format;
   const autoOff = schedules.find((s) => 'onFor' in s.when);
   const timed = schedules.filter((s) => s !== autoOff);
 
@@ -48,7 +60,7 @@ export function ScheduleCard({ entity }: { entity: HassEntity }) {
 
   const setAutoOff = async (min?: number) => {
     if (autoOff) await remove(autoOff.id);
-    if (min) add({ target: entity.entity_id, service: `${domain}.turn_off`, when: { onFor: min }, days: [] });
+    if (min) add({ target: entity.entity_id, service: AUTO[domain]?.service ?? `${domain}.turn_off`, when: { onFor: min }, days: [] });
   };
 
   return (
@@ -87,7 +99,12 @@ export function ScheduleCard({ entity }: { entity: HassEntity }) {
         );
       })}
 
-      {adding ? (
+      {coded ? (
+        // An automation would need the code saved in it, in plain text in Home Assistant: not done.
+        <ThemedText type="small" themeColor="textSecondary">
+          This lock needs a code, so schedules and auto-lock can&apos;t lock or unlock it.
+        </ThemedText>
+      ) : adding ? (
         <NewSchedule
           actions={actionsFor(domain)}
           onCancel={() => setAdding(false)}
@@ -100,11 +117,11 @@ export function ScheduleCard({ entity }: { entity: HassEntity }) {
         <Button title="Add schedule" disabled={!creds} onPress={() => setAdding(true)} />
       )}
 
-      {domain !== 'vacuum' && domain !== 'alarm_control_panel' && (
+      {!coded && domain !== 'vacuum' && domain !== 'alarm_control_panel' && (domain !== 'cover' || guarded(entity)) && (
         <>
-          <ThemedText type="smallBold">Auto-off</ThemedText>
+          <ThemedText type="smallBold">{AUTO[domain]?.title ?? 'Auto-off'}</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
-            Turns off by itself this long after it&apos;s switched on, however it was switched on.
+            {AUTO[domain]?.hint ?? 'Turns off by itself this long after it’s switched on, however it was switched on.'}
           </ThemedText>
           <View style={styles.wrap}>
             <Chip label="Never" selected={!autoOff} onPress={() => setAutoOff()} />
