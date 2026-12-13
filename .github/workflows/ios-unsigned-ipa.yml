@@ -1,0 +1,60 @@
+name: Build unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compile on Xcode 27
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      BUNDLE_ID: com.raamoo.kestrel
+      EXPO_NO_TELEMETRY: 1
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install JavaScript dependencies
+        run: npm ci
+
+      - name: Generate the iOS project
+        run: npx expo prebuild --platform ios --clean
+
+      - name: Compile for iPhone
+        run: >-
+          xcodebuild
+          -workspace ios/Kestrel.xcworkspace
+          -scheme Kestrel
+          -configuration Release
+          -sdk iphoneos
+          -derivedDataPath "$RUNNER_TEMP/DerivedData"
+          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGNING_REQUIRED=NO
+          CODE_SIGN_IDENTITY=""
+          build
+
+      - name: Package unsigned IPA
+        run: |
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/Kestrel.app"
+          test -d "$APP"
+          mkdir -p "$RUNNER_TEMP/unsigned-ipa/Payload"
+          ditto "$APP" "$RUNNER_TEMP/unsigned-ipa/Payload/Kestrel.app"
+          (cd "$RUNNER_TEMP/unsigned-ipa" && /usr/bin/zip -qry Kestrel-unsigned.ipa Payload)
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kestrel-unsigned-IPA
+          path: ${{ runner.temp }}/unsigned-ipa/Kestrel-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
